@@ -1,6 +1,7 @@
 # Architecture & Agent Design Report
 ## Intelligent Data Extraction & Summarization with Agentic Workflows on GCP
-**Prototype:** Support-Triage Agent · **Author:** Mahya Jodeyri Rad · **Date:** 2026-06-15 · **Scope:** prototype (+ follow-up: cross-document synthesis)
+
+**Prototype:** Support-Triage Agent, **Date:** 2026-06-10
 
 ---
 
