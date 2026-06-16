@@ -1,6 +1,6 @@
 # Architecture & Agent Design Report
 ## Intelligent Data Extraction & Summarization with Agentic Workflows on GCP
-**Prototype:** Support-Triage Agent · **Author:** Mahya Jodeyri Rad · **Date:** 2026-06-15 · **Scope:** ~48-hour prototype (+ follow-up: cross-document synthesis)
+**Prototype:** Support-Triage Agent · **Author:** Mahya Jodeyri Rad · **Date:** 2026-06-15 · **Scope:** prototype (+ follow-up: cross-document synthesis)
 
 ---
 
@@ -155,7 +155,7 @@ The agent is a single **ADK root agent** (`gemini-2.5-flash` — same cost-drive
 
 ### 6.2 Reasoning / planning
 
-The agent's instruction enforces: **treat the user's message as the ticket** → `extract_entities` → `find_related_tickets` → `summarize_precedents` (fuse the retrieved precedents into one cited brief) → **ground the answer only in retrieved resolved tickets, citing every id/url** → if nothing comes back, **state no precedent and suggest escalation** → never invent a fix or a ticket id. It asks a single clarifying question only when the message has no technical content.
+The agent's instruction enforces: **treat the user's message as the ticket** → `extract_entities` → `find_related_tickets` → **ground the answer only in retrieved resolved tickets, citing every id/url** → if nothing comes back, **state no precedent and suggest escalation** → never invent a fix or a ticket id. It asks a single clarifying question only when the message has no technical content.
 
 **Agent reasoning flow:**
 
@@ -167,7 +167,7 @@ flowchart TD
     C -- Yes --> D[find_related_tickets]
     D --> E{Any resolved<br/>matches found?}
     E -- No --> F[Report no precedent;<br/>suggest escalation]
-    E -- Yes --> H[summarize_precedents<br/>cross-doc synthesis]
+    E -- Yes --> H[summarize_ticket<br/>grounded brief]
     H --> I[Return brief + cited source tickets]
 ```
 
@@ -208,7 +208,6 @@ flowchart TB
         T1["tool: extract_entities"]
         T2["tool: find_related_tickets"]
         T3["tool: summarize_ticket"]
-        T4["tool: summarize_precedents"]
     end
     USER([User / incoming ticket])
 
@@ -221,9 +220,6 @@ flowchart TB
     ROOT --> T1 --> NL
     ROOT --> T2 --> RAW
     ROOT --> T3 --> GEM
-    ROOT --> T4
-    T4 --> RAW
-    T4 --> GEM
     ROOT --> USER
 ```
 
@@ -271,7 +267,7 @@ erDiagram
 4. **Gemini Flash, never Pro (0004).** Quality-for-cost for summarization *and* the agent's reasoning; the **thinking-token output-budget** behavior was the main engineering gotcha (truncated summaries *and* a truncated eval-judge JSON), solved with generous caps, sentence-trimming, and tolerant score-parsing. Frontier-model routing for complex agent turns is the production plan (§9).
 5. **Local ADK, not Agent Engine (0005).** Develop and demo locally for a 48-hour scope; managed deployment is a productionization narrative, not prototype work.
 
-**Honest limitations.** Lexical retrieval; the property graph is scaffolded but not wired; some self-judge leniency in the qualitative eval (mitigated by the discrimination probe and human calibration); small, cost-bounded sample. Cross-document synthesis (`summarize_cluster` / `summarize_precedents`) is now **implemented and evaluated (§5.5)**, but it synthesizes across the *question/precedent* text; summarizing the actual *accepted-answer resolution* (`get_resolution`) still needs the answer re-ingest (§9.2). The §5.5 run also makes the lexical-retrieval ceiling concrete: synthesis only fires usefully (32%) when tag-overlap surfaces a coherent cluster.
+**Honest limitations.** Lexical retrieval; the property graph is scaffolded but not wired; some self-judge leniency in the qualitative eval (mitigated by the discrimination probe and human calibration); small, cost-bounded sample; summaries describe issues rather than synthesizing resolutions across precedents (the `summarize_cluster` / `get_resolution` tools are scaffolded but not yet wired).
 
 ---
 
@@ -292,7 +288,7 @@ The prototype is intentionally bounded; these are the highest-value extensions, 
 
 ### 9.2 Agentic improvements
 
-- **Cross-document synthesis (`summarize_cluster`) — delivered (§5.5).** Given several retrieved precedents, produces one "known issue & likely fix" brief that cites *every* source id and refuses when evidence is weak — the assignment's core "across multiple documents" ask. Exposed as the `summarize_precedents` agent tool and evaluated on 50 tickets. Remaining: summarize the actual *resolution* text via `get_resolution` (next bullet).
+- **Cross-document synthesis (`summarize_cluster`).** Given several retrieved precedents, produce one "known issue & likely fix" brief that cites *every* source id and refuses when evidence is weak — the assignment's core "across multiple documents" ask.
 - **`get_resolution` + true resolution summaries.** Re-ingest accepted-answer text (join `posts_answers` on `accepted_answer_id`), add a tool to fetch it, and summarize the *resolution* rather than the question — closing today's "resolution unknown" gap and unlocking the deferred **ROUGE-L vs. accepted answers** metric (§5.4).
 - **Hybrid semantic retrieval.** Add Vertex AI embeddings + Vector Search alongside lexical/graph retrieval for fuzzy phrasing, ranked together.
 - **Frontier-model routing.** Tiered model selection — Flash for bulk/simple steps, a **frontier model (Gemini Pro/frontier tier) for complex multi-step reasoning turns** — instead of Flash everywhere.
@@ -329,7 +325,6 @@ Everything that runs today is regenerable; no manual console clicking. Configura
 | Explore | `make eda` | EDA profile |
 | Extract | `make extract` | `entities` table |
 | Summarize | `make summarize` | `summaries` table |
-| Synthesize precedents | `make synthesize` | `precedent_synthesis_results.md` (§5.5) |
 | Run agent | `adk web src/support_triage/agent` / `make run-agent` | local agent UI |
 | Evaluate | `make eval` | metrics + `eval_results.md` |
 | *(scaffolded, not yet functional)* Build graph | `make build-graph` | property graph — see §9.1; `graph/build.py` is a stub |
