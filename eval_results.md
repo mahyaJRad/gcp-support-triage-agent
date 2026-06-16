@@ -57,3 +57,26 @@ Gemini-judge scores vs reference labels by an human annotator, over 20 summaries
 |------|:---:|:--------:|:-----:|
 | Faithful | 0.45 | 0.9 | 0.7 |
 | Useful | 0.35 | 0.95 | 0.75 |
+
+## Cross-document precedent synthesis (live run, N=50)
+
+The `summarize_precedents` tool retrieves resolved precedents for an incoming ticket (tag-overlap SQL) and fuses them into ONE grounded, source-citing brief via Gemini Flash. Evaluated on **50 real unresolved tickets** (`make synthesize`, `gemini-2.5-flash`, top_k=5). Outcomes classified by a deliberately conservative keyword heuristic:
+
+| Outcome | Count | Share |
+|---------|:-----:|:-----:|
+| Grounded diagnosis **citing ≥1 precedent id** | 16 | 32% |
+| Tentative direction (no clean citation) | 5 | 10% |
+| Correctly declined → recommended escalation | 29 | 58% |
+| **Fabricated fixes** | **0** | **0%** |
+
+**Reading the result.** Synthesis succeeds when retrieval surfaces a topically coherent cluster — and those clusters are overwhelmingly **auth / IAM / permissions**, the most common real GCP support theme. When tag-overlap returns loosely related tickets, the tool **refuses to invent a fix** (58%). So the limiter is **retrieval precision, not generation** — the empirical case for the graph/vector retrieval upgrade in ADR 0003. No fabrications were observed, consistent with the summary-faithfulness probe above.
+
+**Example grounded briefs (cited):**
+
+| Incoming ticket | Synthesized brief (excerpt) |
+|---|---|
+| [65902891](https://stackoverflow.com/q/65902891) — *Authenticate AI Platform Predictions via HTTP* | "…the 401 UNAUTHENTICATED error indicates a missing credential. The fix will likely involve ensuring the HTTP request includes a valid OAuth 2 access token, possibly via a service account… **[id 58907230, id 56039142]**" |
+| [65893927](https://stackoverflow.com/q/65893927) — *403 Permission denied getting Drive credentials in Deployment Manager → BigQuery* | "…a 403 Permission denied error when a service account attempts to access Google APIs, particularly Google Drive **[id 48094939, id 48100719]** — an authentication/authorization problem for the service account." |
+| [65876786](https://stackoverflow.com/q/65876786) — *Apps Script "You do not have permission"* | "…insufficient permissions for an entity to access Google services or resources **[id 62309277]**; aligns with the incoming permission error for coworkers running the script." |
+
+Full per-ticket output: `precedent_synthesis_results.md` (regenerate with `make synthesize`).

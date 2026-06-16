@@ -8,7 +8,7 @@ from __future__ import annotations
 from support_triage.data.preprocess import truncate
 from support_triage.extraction.nl_api import extract_text
 from support_triage.graph.queries import find_related_by_text
-from support_triage.summarization.gemini import summarize
+from support_triage.summarization.gemini import summarize, summarize_cluster
 
 
 def extract_entities(ticket_text: str) -> dict:
@@ -30,3 +30,13 @@ def summarize_ticket(ticket_text: str) -> str:
     """Produce a concise, grounded one-paragraph summary of a ticket. Use when the
     user wants a brief. Does not invent information not present in the ticket."""
     return summarize(ticket_text)
+
+
+def summarize_precedents(ticket_text: str, top_k: int = 5) -> str:
+    """Retrieve resolved tickets similar to this one and synthesize them into ONE
+    grounded brief of the likely known issue and fix, citing every source ticket
+    id. Use this to answer 'how was this resolved before?' across multiple past
+    tickets. If no similar resolved ticket exists, it says the resolution is
+    unknown and recommends escalation - it never invents a fix."""
+    related = find_related_by_text(ticket_text, top_k=top_k)
+    return summarize_cluster(related, ticket_text=ticket_text)

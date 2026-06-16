@@ -14,7 +14,7 @@ its tags double as a multi-label gold standard for evaluating extraction.
 ## Architecture
 
 ```
-ticket -> extract_entities (NL API) -> find_related_tickets (BigQuery) -> summarize (Gemini) -> brief
+ticket -> extract_entities (NL API) -> find_related_tickets (BigQuery) -> summarize_precedents (Gemini, cross-doc) -> cited brief
                                                   agent orchestration loop (ADK)
 ```
 
@@ -67,6 +67,7 @@ make eda           # corpus statistics (+ plots saved under notebooks/figures/)
 make notebook      # open notebooks/01_eda.ipynb in JupyterLab
 make extract       # NL API entity + sentiment extraction
 make summarize     # Gemini Flash summaries
+make synthesize    # cross-document precedent synthesis -> precedent_synthesis_results.md (costs Flash calls)
 make baseline      # traditional-NLP baseline: spaCy NER vs NL API (no Gemini cost)
 make baseline-llm  # extraction comparison incl. the Gemini Flash LLM extractor (costs Flash calls)
 make eval-labels   # write a reference-label template for judge calibration (no cost; an independent rater fills it in)

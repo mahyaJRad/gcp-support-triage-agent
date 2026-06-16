@@ -1,5 +1,4 @@
-"""Structure smoke tests - run WITHOUT GCP credentials (mock the clients).
-"""
+"""Structure smoke tests - run WITHOUT GCP credentials (mock the clients)."""
 
 from support_triage.config import CONFIG
 from support_triage.data.ingest import render_sql
@@ -79,8 +78,16 @@ def test_gemini_extractor_parses_to_nl_api_schema():
         assert set(e) == expected
         assert e["entity_sentiment_score"] is None  # sentiment not requested
         assert e["type"] in {  # unknown labels coerced to OTHER
-            "PERSON", "LOCATION", "ORGANIZATION", "EVENT", "WORK_OF_ART",
-            "CONSUMER_GOOD", "DATE", "NUMBER", "PRICE", "OTHER",
+            "PERSON",
+            "LOCATION",
+            "ORGANIZATION",
+            "EVENT",
+            "WORK_OF_ART",
+            "CONSUMER_GOOD",
+            "DATE",
+            "NUMBER",
+            "PRICE",
+            "OTHER",
         }
     # salience is a normalised proxy: descending and summing to ~1
     saliences = [e["salience"] for e in ents]
@@ -132,8 +139,49 @@ def test_agent_tools_have_descriptions():
     from support_triage.agent.tools import (
         extract_entities,
         find_related_tickets,
+        summarize_precedents,
         summarize_ticket,
     )
 
-    for tool in (extract_entities, find_related_tickets, summarize_ticket):
+    for tool in (
+        extract_entities,
+        find_related_tickets,
+        summarize_ticket,
+        summarize_precedents,
+    ):
         assert tool.__doc__ and len(tool.__doc__) > 40
+
+
+def test_cluster_prompt_is_grounded():
+    # the cross-document synthesis prompt must forbid inventing fixes/ids and
+    # require citing sources
+    from support_triage.summarization.gemini import CLUSTER_PROMPT
+
+    lowered = CLUSTER_PROMPT.lower()
+    assert "do not invent" in lowered
+    assert "cite" in lowered
+
+
+def test_summarize_cluster_abstains_without_precedents():
+    # empty retrieval must abstain (no Gemini call) rather than fabricate a fix
+    from support_triage.summarization.gemini import NO_PRECEDENT_BRIEF, summarize_cluster
+
+    out = summarize_cluster([])
+    assert out == NO_PRECEDENT_BRIEF
+    assert "unknown" in out.lower() and "escalat" in out.lower()
+
+
+def test_build_cluster_prompt_renders_ids_and_bodies():
+    # _build_cluster_prompt is pure, so it runs offline; it must surface every
+    # source id (so the model can cite it) and handle a missing body gracefully
+    from support_triage.summarization.gemini import _build_cluster_prompt
+
+    related = [
+        {"id": 101, "title": "GCS upload fails", "body": "<p>retry with backoff</p>"},
+        {"id": 202, "title": "BigQuery cross-region", "body": ""},
+    ]
+    prompt = _build_cluster_prompt(related, ticket_text="my upload to GCS times out")
+    assert "[id 101]" in prompt and "[id 202]" in prompt
+    assert "retry with backoff" in prompt  # html stripped, body included
+    assert "(no body text available)" in prompt  # empty body labelled, not dropped
+    assert "my upload to GCS times out" in prompt  # incoming ticket framed in
