@@ -33,6 +33,9 @@ summarize:       ## Gemini summaries
 run-agent:       ## launch the ADK agent locally
 	adk web src/support_triage/agent
 
+synthesize:      ## cross-document precedent synthesis on real tickets -> precedent_synthesis_results.md (costs Flash calls)
+	python scripts/demo_precedent_synthesis.py
+
 baseline:        ## traditional-NLP baseline: spaCy NER vs NL API (no Gemini cost)
 	python -m support_triage.eval.run --extraction-only
 

@@ -31,9 +31,10 @@ answer.
 - **Goal:** answer "what is the likely fix for this ticket?" using prior resolved
   tickets, or escalate when there is no precedent.
 - **Tools:** `extract_entities` (NL API), `find_related_tickets` (BigQuery SQL
-  tag overlap), `summarize_ticket` (Gemini).
+  tag overlap), `summarize_ticket` (Gemini), `summarize_precedents` (BigQuery +
+  Gemini cross-document synthesis — fuses retrieved precedents into one cited brief).
 - **Reasoning:** extract -> clarify if the ticket is ambiguous -> retrieve ->
-  escalate if nothing resolved is found -> summarize with citations.
+  escalate if nothing resolved is found -> synthesize precedents with citations.
 - **State:** ADK session state within a run; optional Firestore persistence
   across sessions (roadmap).
 
@@ -66,6 +67,7 @@ flowchart TB
         T1["tool: extract_entities"]
         T2["tool: find_related_tickets"]
         T3["tool: summarize_ticket"]
+        T4["tool: summarize_precedents"]
     end
 
     USER([User / incoming ticket])
@@ -80,6 +82,9 @@ flowchart TB
     ROOT --> T1 --> NL
     ROOT --> T2 --> RAW
     ROOT --> T3 --> GEM
+    ROOT --> T4
+    T4 --> RAW
+    T4 --> GEM
     ROOT --> USER
 ```
 
@@ -93,7 +98,7 @@ flowchart TD
     C -- Yes --> D[find_related_tickets]
     D --> E{Any resolved<br/>matches found?}
     E -- No --> F[Report no precedent;<br/>suggest escalation]
-    E -- Yes --> H[summarize_ticket<br/>grounded brief]
+    E -- Yes --> H[summarize_precedents<br/>cross-doc synthesis]
     H --> I[Return brief + cited source tickets]
 ```
 

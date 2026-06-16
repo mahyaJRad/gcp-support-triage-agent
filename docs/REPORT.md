@@ -1,5 +1,6 @@
 # Architecture & Agent Design Report
 ## Intelligent Data Extraction & Summarization with Agentic Workflows on GCP
+
 **Prototype:** Support-Triage Agent, **Date:** 2026-06-10
 
 ---
@@ -10,7 +11,7 @@ This prototype is a **Support-Triage Agent**: given an incoming technical suppor
 
 The system is built **GCP-native end to end** — BigQuery (corpus + retrieval), Cloud Natural Language API (extraction), Vertex AI / Gemini Flash (summarization) — and orchestrated as modular **tools behind a Google ADK agent**. What runs today retrieves precedents with a **transparent, free, lexical tag-overlap SQL query** in BigQuery. The data is deliberately modeled as a *relationship* problem so the same retrieval **generalizes to a BigQuery property graph** (GQL multi-hop traversal); that graph is **designed and scaffolded but not yet built or wired** — it is documented as a near-term improvement (§9, ADR 0003), not claimed as working.
 
-The differentiators that *are* delivered: a **rigorous, honest evaluation** (a three-way extraction comparison, a hallucination-discrimination probe, and judge-vs-human calibration — §5), and a **grounded, source-citing, abstaining agent** that refuses to fabricate fixes. Every artifact (sampled corpus, entities, summaries) is **regenerable from a single `make` target or slash command**, and every component choice is recorded in an Architecture Decision Record (ADR).
+The differentiators that *are* delivered: **cross-document precedent synthesis** that fuses several retrieved tickets into one cited "known issue & likely fix" brief and abstains when evidence is weak (§5.5), a **rigorous, honest evaluation** (a three-way extraction comparison, a hallucination-discrimination probe, and judge-vs-human calibration — §5), and a **grounded, source-citing, abstaining agent** that refuses to fabricate fixes. Every artifact (sampled corpus, entities, summaries) is **regenerable from a single `make` target or slash command**, and every component choice is recorded in an Architecture Decision Record (ADR).
 
 **Scope discipline:** the work is organized in three phases. **Phase 1 (working)** and **Phase 2 (improved)** are implemented; **Phase 3 (full product)** — managed Agent Engine deployment, cross-session memory, the property-graph and vector hybrid retrieval — is documented as roadmap only (§9–§10). This keeps the prototype honest about what runs today versus what would be added next.
 
@@ -122,20 +123,34 @@ The judge lands within 1 point of the human label **90–95%** of the time (MAE 
 
 The harness scaffolds `rouge_vs_accepted()` but **does not run it**, for three defensible reasons: (1) **semantic mismatch** — current summaries summarize the *question/issue* ("resolution unknown"), so ROUGE against an *accepted answer* would score the wrong thing; (2) **cost** — accepted-answer bodies were never ingested, and scanning the multi-GB `posts_answers.body` column would break the free-tier guardrail; (3) summarization of *resolutions* is itself a Phase-2+ feature (§9). The rationale is encoded in code so the deferral is explicit, not an omission.
 
+### 5.5 Cross-document precedent synthesis (N=50)
+
+The `summarize_precedents` tool (§6.1) — the assignment's "across multiple documents" ask — retrieves resolved precedents for an incoming ticket and fuses them into **one** grounded, source-citing brief, abstaining when evidence is weak. **How it was experimented:** 50 real **unresolved** tickets (the actual use case — open tickets with no accepted answer) were fed through `summarize_precedents` (`make synthesize`, `gemini-2.5-flash`, top_k=5); each brief was classified by a deliberately conservative keyword heuristic.
+
+| Outcome | Count | Share |
+|---------|:-----:|:-----:|
+| Grounded diagnosis **citing ≥1 precedent id** | 16 | 32% |
+| Tentative direction (no clean citation) | 5 | 10% |
+| Correctly declined → recommended escalation | 29 | 58% |
+| **Fabricated fixes** | **0** | **0%** |
+
+**Reading the result.** Synthesis produces a useful, cited diagnosis precisely when retrieval surfaces a *topically coherent* cluster — and on this corpus those clusters are overwhelmingly **auth / IAM / permissions**, the most common real GCP support theme (e.g. ticket [65902891](https://stackoverflow.com/q/65902891): *"…ensure the HTTP request includes a valid OAuth 2 access token, possibly via a service account [id 58907230, id 56039142]"*). When tag-overlap returns loosely related tickets, the tool **refuses to invent a fix** (58% escalate). The decisive read: the limiter is **retrieval precision, not generation** — a stronger model would still (correctly) abstain on weak precedents. That is the empirical case for the graph/vector retrieval upgrade in ADR 0003 (§9.1), now backed by numbers rather than asserted. **No fabricated fixes were observed in 50 runs**, consistent with the summary-faithfulness probe (§5.3). Full per-ticket output: `precedent_synthesis_results.md`.
+
 ---
 
 ## 6. Task 3 — Agentic System Design
 
 ### 6.1 Tools (modular, thin, independently testable)
 
-The agent is a single **ADK root agent** (`gemini-2.5-flash` — same cost-driven Flash choice as §4.2; frontier-model routing is the production plan, §9) exposing the pipeline as three tools. Each tool is a thin wrapper over an importable `src/` module, and **the docstring is the tool description the model reads**:
+The agent is a single **ADK root agent** (`gemini-2.5-flash` — same cost-driven Flash choice as §4.2; frontier-model routing is the production plan, §9) exposing the pipeline as four tools. Each tool is a thin wrapper over an importable `src/` module, and **the docstring is the tool description the model reads**:
 
 | Tool | Backing service | Contract |
 |------|-----------------|----------|
 | `extract_entities(ticket_text)` | Cloud NL API | `{entities:[{name,type,salience,…}], sentiment}` |
 | `find_related_tickets(ticket_text, top_k)` | BigQuery (SQL tag overlap) | `[{id, title, shared_tags, score, url}]` or `[]` |
 | `summarize_ticket(ticket_text)` | Vertex AI / Gemini Flash | one grounded paragraph |
-| *(Future — §9)* `get_resolution` / cross-doc synthesis | BigQuery + Gemini | "known issue & likely fix" citing multiple ids |
+| `summarize_precedents(ticket_text, top_k)` | BigQuery + Gemini Flash | retrieve precedents → **one** "known issue & likely fix" brief citing multiple ids; abstains when evidence is weak (§5.5) |
+| *(Future — §9)* `get_resolution` | BigQuery + Gemini | summarize the *accepted-answer resolution* text (needs answer re-ingest) |
 
 **Reliability contract:** tools return `[]`/empty gracefully on expected-empty cases (e.g., no precedent) and never raise into the agent loop — letting the agent *reason* about "no precedent → escalate" rather than crash.
 

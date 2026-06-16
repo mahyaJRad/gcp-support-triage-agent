@@ -122,6 +122,33 @@ def find_related_tickets(ticket_id: int, top_k: int = 5, use_graph: bool = False
     return _sql_by_id(ticket_id, top_k)
 
 
+def fetch_bodies(ids: list[int]) -> dict[int, str]:
+    """Return {id: body} for the given ticket ids from the working corpus.
+
+    Reads only the sampled `tickets` table (not the multi-GB public dataset), so
+    it stays within the free-tier guardrail. Used to give cross-document
+    synthesis the actual ticket text rather than titles alone. Returns {} for an
+    empty id list without issuing a query.
+    """
+    if not ids:
+        return {}
+
+    from google.cloud import bigquery
+
+    from support_triage.gcp import bq_client
+
+    sql = f"""
+    SELECT id, body
+    FROM `{CONFIG.tickets_table}`
+    WHERE id IN UNNEST(@ids)
+    """
+    cfg = bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ArrayQueryParameter("ids", "INT64", ids)]
+    )
+    rows = bq_client().query(sql, job_config=cfg, location=CONFIG.bq_location).result()
+    return {r["id"]: (r["body"] or "") for r in rows}
+
+
 def find_related_by_text(ticket_text: str, top_k: int = 5) -> list[dict]:
     """Retrieve resolved tickets whose tags overlap the free-text query.
 
